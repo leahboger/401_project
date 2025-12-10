@@ -1,0 +1,117 @@
+---
+title: "401_project"
+author: "Leah Boger"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+### load libraries
+```{r}
+library(tidyverse)
+library(ggplot2)
+
+```
+### load data
+
+This dataset was found on kaggle. It is a list of the top 100 movies by IMDB rating (as of 2025). Included is information on the movie, movie cast/production, and scores across rotten tomatoes, imdb, and metacratic. 
+```{r}
+movies <- read_csv("/Users/leahboger/Downloads/top_100_movies_full_best_effort.csv")
+```
+
+## 1) Which movie is least agreed upon in rating across different sites?
+
+- normalize scores (IMDB, rotten tomatoes, metacritic)
+- get the variation in scores sum of (mean score - score)^2
+- sort by highest variation
+- look at top 5
+
+```{r}
+#normalize scores
+movies <- movies %>% mutate(imdb_normal = (`IMDb Rating` - mean(`IMDb Rating`, na.rm = TRUE))/sd(`IMDb Rating`, na.rm = TRUE))
+
+movies <- movies %>% mutate(rotten_normal = (`Rotten Tomatoes %` - mean(`Rotten Tomatoes %`, na.rm = TRUE))/sd(`Rotten Tomatoes %`, na.rm = TRUE))
+
+movies <- movies %>% mutate(metacritic_normal = (`Metacritic Score` - mean(`Metacritic Score`, na.rm = TRUE))/sd(`Metacritic Score`, na.rm = TRUE))
+
+
+#find variation of scores per movie
+movies <- movies %>% 
+  mutate(
+    var_score = apply(
+      select(., imdb_normal, rotten_normal, metacritic_normal),
+      1,
+      var,
+      na.rm = TRUE
+    )
+  )
+
+movies %>% arrange(- var_score) %>% select(Rank, Title, `IMDb Rating`, `Rotten Tomatoes %`, `Metacritic Score`, var_score) %>%  head(5)
+
+```
+I assumed that the most variation in reviews would be in movies towards the bottom of the list, but that does not seem to be accurate based on these results. Rank of movies with most variation between scores on different sites ranges from 1 to 60. Based on the rankings, it appears that most of these movies have agreement on two of the three sites and then has one site with fairly different ratings. 
+
+
+## 2) how does release year relate to success?
+
+- plot of release year and rank
+- plot of release year and oscars won
+
+```{r}
+movies %>% ggplot(aes(x = Year, y = Rank)) + geom_point() + geom_smooth() + ggtitle("Release Year vs IMDB Rank") + xlab("Release Year") + ylab("2025 IMDB Rank")
+```
+```{r}
+
+movies %>% group_by(Year) %>% summarise(oscars_year = sum(`Oscars Won`)) %>% ggplot(aes(x = Year, y = oscars_year)) + geom_line()
+
+```
+Release year vs imdb rank shows most recent years and oldest years having the highest ratings with a notable dip in the early 2000s. This is an interesting trend for even the top 100 rated movies. It would be interesting to see if there is a more pronounced trend with data covering a wider range of rated movies. In terms of oscars won as a measure of success,there is much more even variation across time periods, but we do see in the 90s-00s all of the top rated movies (with the exception of 1 getting at least one oscar.)
+
+
+## 3) what director is the best?
+
+- who has the highest number Oscars won total in top rated 2025 movies?
+- who has the highest number of films on the list
+
+```{r}
+library(dplyr)
+library(tidyr)
+
+movies_long <- movies %>% 
+  mutate(Director = strsplit(Director, "\\|")) %>% 
+  unnest(Director) %>% 
+  mutate(Director = trimws(Director))
+
+director_oscars <- movies_long %>% 
+  group_by(Director) %>% 
+  summarise(total_oscars = sum(`Oscars Won`, na.rm = TRUE)) %>% 
+  arrange(desc(total_oscars)) %>% head(5)
+
+print(director_oscars)
+
+director_movies <- movies_long %>% 
+  group_by(Director) %>% 
+  summarise(num_movies = n()) %>% 
+  arrange(desc(num_movies)) %>% 
+  head(5)
+
+print(director_movies)
+```
+
+If success is measured in number of oscars won, David Lean takes the lead with a whopping 21 oscars won. In terms of highest number of top 100 movies in 2025, Stanley Kubrick is most successful with 5 movies on the list. 
+
+
+
+## 4) Do watchers have a preference in runtime?
+
+- plot runtime and average normalized score
+
+```{r}
+movies <- movies %>% mutate(mean_normal_score = rowMeans(across(c(imdb_normal, rotten_normal, metacritic_normal)), na.rm = TRUE))
+
+movies %>% ggplot(aes(x = `Runtime (mins)`, y = mean_normal_score)) + geom_point() + geom_smooth() + ggtitle("Runtime vs Mean Normalized Score (across IMDB, Rotten Tomatoes, and Metacritic") + ylab("Mean Normalized Score")
+```
+This trend would suggest in general, longer movies tend to have higher scores. But it is interesting that very short movies seem to get a little boost in score as well. Movies with very short or very long runtimes tend to have higher scores. 
